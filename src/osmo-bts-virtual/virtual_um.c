@@ -25,11 +25,13 @@
 #include <osmocom/core/gsmtap.h>
 #include <osmocom/core/msgb.h>
 #include <osmocom/core/talloc.h>
+#include <osmo-bts/logging.h>
 #include "osmo_mcast_sock.h"
 #include "virtual_um.h"
 
 #include <unistd.h>
 #include <errno.h>
+#include <string.h>
 
 /**
  * Virtual UM interface file descriptor read callback.
@@ -37,6 +39,22 @@
 static void virt_um_read_cb(int rc, struct msgb *msg, void *data)
 {
 	struct virt_um_inst *vui = data;
+
+	if (OSMO_UNLIKELY(rc <= 0)) {
+		LOGP(DL1C, LOGL_ERROR, "Rx error on Virtual Um socket: %s\n",
+		     rc < 0 ? strerror(-rc) : "empty datagram");
+		msgb_free(msg);
+		return;
+	}
+
+	/* Each datagram must contain at least the GSMTAP header */
+	if (OSMO_UNLIKELY(msgb_length(msg) < sizeof(struct gsmtap_hdr))) {
+		LOGP(DL1C, LOGL_NOTICE, "Rx short datagram on Virtual Um socket (len=%u), dropping\n",
+		     msgb_length(msg));
+		msgb_free(msg);
+		return;
+	}
+
 	msg->l1h = msg->data;
 
 	/* call the l1 callback function for a received msg */
