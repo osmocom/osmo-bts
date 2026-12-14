@@ -1108,7 +1108,7 @@ static int pcu_sock_conn_read_cb(struct osmo_stream_srv *conn, int res, struct m
 		goto close;
 
 	if (res < 0) {
-		if (errno == EAGAIN) {
+		if (res == -EAGAIN) {
 			msgb_free(msg);
 			return 0;
 		}
