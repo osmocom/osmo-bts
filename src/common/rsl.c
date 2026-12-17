@@ -1756,6 +1756,38 @@ static void copy_sacch_si_to_lchan(struct gsm_lchan *lchan)
 	}
 }
 
+/* Apply SACCH Information IE in CHANnel ACTIVation to lchan */
+static int apply_sacch_si_lchan(struct gsm_lchan *lchan, const uint8_t *sacch_info, uint8_t sacch_info_len)
+{
+	const uint8_t *cur = sacch_info;
+	uint8_t num_msgs = *cur++;
+	unsigned int i;
+	for (i = 0; i < num_msgs; i++) {
+		uint8_t rsl_si = *cur++;
+		uint8_t si_len = *cur++;
+		uint8_t osmo_si;
+
+		if (!OSMO_IN_ARRAY(rsl_si, rsl_sacch_sitypes))
+			return -EINVAL;
+
+		osmo_si = osmo_rsl2sitype(rsl_si);
+		if (osmo_si == SYSINFO_TYPE_NONE) {
+			LOGPLCHAN(lchan, DRSL, LOGL_NOTICE, "Rx SACCH SI 0x%02x not supported.\n", rsl_si);
+			return -ENOTSUP;
+		}
+
+		lapdm_ui_prefix_lchan(lchan, cur, osmo_si, si_len);
+
+		cur += si_len;
+		if (cur > sacch_info + sacch_info_len) {
+			LOGPLCHAN(lchan, DRSL, LOGL_ERROR, "Error parsing SACCH INFO IE\n");
+			return -EINVAL;
+		}
+	}
+
+	return 0;
+}
+
 
 static int encr_info2lchan(struct gsm_lchan *lchan,
 			   const uint8_t *val, uint8_t len)
@@ -2117,39 +2149,13 @@ static int rsl_rx_chan_activ(struct msgb *msg)
 
 	/* 9.3.29 SACCH Information */
 	if (TLVP_PRESENT(&tp, RSL_IE_SACCH_INFO)) {
-		uint8_t tot_len = TLVP_LEN(&tp, RSL_IE_SACCH_INFO);
-		const uint8_t *val = TLVP_VAL(&tp, RSL_IE_SACCH_INFO);
-		const uint8_t *cur = val;
-		uint8_t num_msgs = *cur++;
-		unsigned int i;
-		for (i = 0; i < num_msgs; i++) {
-			uint8_t rsl_si = *cur++;
-			uint8_t si_len = *cur++;
-			uint8_t osmo_si;
-
-			if (!OSMO_IN_ARRAY(rsl_si, rsl_sacch_sitypes)) {
-				rsl_tx_error_report(msg->trx, RSL_ERR_IE_CONTENT,
-						    &dch->chan_nr, NULL, msg);
-				return rsl_tx_chan_act_acknack(lchan, RSL_ERR_IE_CONTENT);
-			}
-
-			osmo_si = osmo_rsl2sitype(rsl_si);
-			if (osmo_si == SYSINFO_TYPE_NONE) {
-				LOGPLCHAN(lchan, DRSL, LOGL_NOTICE, "Rx SACCH SI 0x%02x not supported.\n", rsl_si);
-				rsl_tx_error_report(msg->trx, RSL_ERR_IE_CONTENT, &dch->chan_nr,
-						    NULL, msg);
-				return rsl_tx_chan_act_acknack(lchan, RSL_ERR_IE_CONTENT);
-			}
-
-			lapdm_ui_prefix_lchan(lchan, cur, osmo_si, si_len);
-
-			cur += si_len;
-			if (cur > val + tot_len) {
-				LOGPLCHAN(lchan, DRSL, LOGL_ERROR, "Error parsing SACCH INFO IE\n");
-				rsl_tx_error_report(msg->trx, RSL_ERR_IE_CONTENT, &dch->chan_nr,
-						    NULL, msg);
-				return rsl_tx_chan_act_acknack(lchan, RSL_ERR_IE_CONTENT);
-			}
+		rc = apply_sacch_si_lchan(lchan,
+					  TLVP_VAL(&tp, RSL_IE_SACCH_INFO),
+					  TLVP_LEN(&tp, RSL_IE_SACCH_INFO));
+		if (rc < 0) {
+			rsl_tx_error_report(msg->trx, RSL_ERR_IE_CONTENT, &dch->chan_nr,
+						NULL, msg);
+			return rsl_tx_chan_act_acknack(lchan, RSL_ERR_IE_CONTENT);
 		}
 	} else {
 		/* use standard SACCH filling of the BTS */
