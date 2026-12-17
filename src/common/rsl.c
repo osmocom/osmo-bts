@@ -1760,12 +1760,24 @@ static void copy_sacch_si_to_lchan(struct gsm_lchan *lchan)
 static int apply_sacch_si_lchan(struct gsm_lchan *lchan, const uint8_t *sacch_info, uint8_t sacch_info_len)
 {
 	const uint8_t *cur = sacch_info;
-	uint8_t num_msgs = *cur++;
+	uint8_t num_msgs;
 	unsigned int i;
+
+	if (sacch_info_len < 1) {
+		LOGPLCHAN(lchan, DRSL, LOGL_ERROR, "Error parsing empty SACCH INFO IE\n");
+		return -EINVAL;
+	}
+	num_msgs = *cur++;
+
 	for (i = 0; i < num_msgs; i++) {
-		uint8_t rsl_si = *cur++;
-		uint8_t si_len = *cur++;
-		uint8_t osmo_si;
+		uint8_t rsl_si, si_len, osmo_si;
+
+		if (cur + 2 > sacch_info + sacch_info_len) {
+			LOGPLCHAN(lchan, DRSL, LOGL_ERROR, "Error parsing SACCH INFO IE\n");
+			return -EINVAL;
+		}
+		rsl_si = *cur++;
+		si_len = *cur++;
 
 		if (!OSMO_IN_ARRAY(rsl_si, rsl_sacch_sitypes))
 			return -EINVAL;
@@ -1776,13 +1788,12 @@ static int apply_sacch_si_lchan(struct gsm_lchan *lchan, const uint8_t *sacch_in
 			return -ENOTSUP;
 		}
 
-		lapdm_ui_prefix_lchan(lchan, cur, osmo_si, si_len);
-
-		cur += si_len;
-		if (cur > sacch_info + sacch_info_len) {
+		if (cur + si_len > sacch_info + sacch_info_len) {
 			LOGPLCHAN(lchan, DRSL, LOGL_ERROR, "Error parsing SACCH INFO IE\n");
 			return -EINVAL;
 		}
+		lapdm_ui_prefix_lchan(lchan, cur, osmo_si, si_len);
+		cur += si_len;
 	}
 
 	return 0;
