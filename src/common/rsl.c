@@ -1041,6 +1041,11 @@ static inline void lapdm_ui_prefix(uint8_t *buf, uint32_t *valid, const uint8_t 
 	/* Special case for short header SI. Do not pre-fix the two-byte UI header. */
 	switch (osmo_si) {
 	case SYSINFO_TYPE_10:
+		if (len > sizeof(sysinfo_buf_t)) {
+			LOGP(DRSL, LOGL_ERROR, "Truncating received SI%s (%u -> %zu)\n",
+			     get_value_string(osmo_sitype_strs, osmo_si), len, sizeof(sysinfo_buf_t));
+			len = sizeof(sysinfo_buf_t);
+		}
 		(*valid) |= (1 << osmo_si);
 		memset(buf, GSM_MACBLOCK_PADDING, sizeof(sysinfo_buf_t));
 		memcpy(buf, current, len);
